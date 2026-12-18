@@ -105,6 +105,7 @@ h1 { color: #8a1515; margin-bottom: 18px; font-size: 24px; font-weight: 700; bor
 .kub-link:hover { color: #8a1515; }
 .bt-statement { font-size: 10.5px; line-height: 1.45; color: #666; }
 .approval-code { font-size: 11px; color: #777; letter-spacing: 0.3px; white-space: nowrap; }
+.veri-notu { font-size: 11px; color: #777; line-height: 1.5; text-align: left; margin-bottom: 10px; }
 .bt { font-family: Arial, sans-serif; font-style: normal; }
 @media (max-width: 600px) { .safety-footer { grid-template-columns: 1fr; } }
 @media (max-width: 600px) {
