@@ -1,0 +1,6 @@
+# Repoya asla yuklenmez: duz metin icerik ve icerik anahtari
+icerik-kaynak.html
+anahtar.txt
+*.key
+node_modules/
+.DS_Store
