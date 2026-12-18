@@ -32,6 +32,10 @@ const CASE_LABELS = {
     'ahus-adult': 'Erişkin aHÜS',
     'pnh-adult':  'Erişkin PNH'   // arşiv: PNH vakası kaldırılmadan önceki kayıtlar
 };
+// Nisan 2026 öncesi tek vakalı sürüm caseId yazmıyordu; bu kayıtların hepsi aHÜS'tür.
+// O dönemde vaka metni değişti (10 Şubat: 32 yaşında kadın; 11 Şubat sonrası: 4 yaşında erkek),
+// bu yüzden pediatrik/erişkin gruplarına katılmaz, ayrı grup olarak gösterilir.
+const ESKI_AHUS = 'aHÜS (Nisan 2026 öncesi)';
 
 // Güncel karar ağacının sonuçları. Etiketler index.html ve firestore.rules ile birebir aynı olmalı.
 const OUTCOME_CLASS = {
@@ -44,9 +48,12 @@ const OUTCOME_CLASS = {
 };
 
 // Tabloda olmayan (arşiv) etiketler anahtar kelimeyle sınıflanır; hiçbirine uymayan sonuç 'bad' sayılır.
+// Türkçe anahtarlar Nisan 2026 öncesi Türkçe sonuç etiketleri içindir.
 const OUTCOME_KEYWORDS = [
-    ['good',     ['full recovery', 'successful', 'hemolysis controlled', 'hemolysis under control']],
-    ['moderate', ['ckd', 'chronic', 'partial recovery', 'permanent', 'disease progression', 'late treatment', 'watch and wait']]
+    ['good',     ['full recovery', 'successful', 'hemolysis controlled', 'hemolysis under control',
+                  'mükemmel', 'tam iyileşme', 'başarılı', 'hemoliz kontrol']],
+    ['moderate', ['ckd', 'chronic', 'partial recovery', 'permanent', 'disease progression', 'late treatment', 'watch and wait',
+                  'kby', 'kalıcı', 'kısmi', 'parsiyel', 'kronik', 'progresyon', 'izlem']]
 ];
 
 const NEW_CODE_RE = /^[A-Z0-9-]{8,32}$/;                   // kurallar yeni kod için en az 8 karakter ister
@@ -108,9 +115,10 @@ function normalizeOutcome(raw, path) {
 function outcomeClass(outcome) {
     if (!outcome) return 'bad';
     if (OUTCOME_CLASS[outcome]) return OUTCOME_CLASS[outcome];
-    const o = outcome.toLowerCase();
+    // İki küçük harf biçimi: Türkçe 'İ/I' doğru düşsün, İngilizce etiketler de bozulmasın.
+    const bicimler = [outcome.toLowerCase(), outcome.toLocaleLowerCase('tr')];
     for (const [cls, words] of OUTCOME_KEYWORDS) {
-        if (words.some((w) => o.includes(w))) return cls;
+        if (words.some((w) => bicimler.some((o) => o.includes(w)))) return cls;
     }
     return 'bad';
 }
@@ -156,7 +164,7 @@ function toRecord(snap) {
         dateTR: created ? fmtDateTime.format(created) : 'Belirsiz',
         dateISO: created ? fmtISO.format(created) : '',
         caseId,
-        caseLabel: CASE_LABELS[caseId] || caseId || 'Bilinmiyor',
+        caseLabel: CASE_LABELS[caseId] || caseId || ESKI_AHUS,
         id: str(d.id),
         kod: str(d.kod),
         path,
@@ -219,7 +227,7 @@ function renderSessions() {
         tr.appendChild(el('td', r.dateTR));
 
         const caseTd = el('td');
-        caseTd.appendChild(el('span', r.caseLabel, 'case-badge ' + (CASE_LABELS[r.caseId] ? 'badge-' + r.caseId : 'badge-unknown')));
+        caseTd.appendChild(el('span', r.caseLabel, 'case-badge ' + (CASE_LABELS[r.caseId] ? 'badge-' + r.caseId : r.caseId ? 'badge-unknown' : 'badge-ahus-eski')));
         tr.appendChild(caseTd);
 
         tr.appendChild(el('td', r.kod, 'code-cell'));
