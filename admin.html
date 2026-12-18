@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com; style-src 'self' 'unsafe-inline'; connect-src https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yönetici Paneli - Medicom AI</title>
+    <link rel="icon" href="data:,">
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            padding: 20px; 
+            background: linear-gradient(135deg, #1a2a6c 0%, #b21f1f 100%);
+            min-height: 100vh;
+            color: #333;
+        }
+        .container {
+            max-width: 1100px;
+            margin: 0 auto;
+            background: rgba(255,255,255,0.98);
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+        }
+        h2, h3 { color: #1a2a6c; border-bottom: 2px solid #eee; padding-bottom: 10px; margin-bottom: 20px; }
+        .login-box { max-width: 400px; margin: 100px auto; background: white; padding: 40px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        input { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 6px; box-sizing: border-box; font-size: 16px; }
+        button { padding: 12px 20px; background: #1a2a6c; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; transition: background 0.3s; width: 100%; }
+        button:hover { background: #2c3e50; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; background: white; }
+        th, td { border: 1px solid #ddd; padding: 10px 12px; text-align: left; font-size: 13px; }
+        th { background-color: #1a2a6c; color: white; font-size: 13px; }
+        tr:nth-child(even) { background-color: #f8f9fa; }
+        tr:hover { background-color: #e9ecef; }
+        .error { color: #dc3545; font-size: 14px; text-align: center; display: block; margin-top: 10px; }
+        .header-actions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+        .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
+        .btn-logout { background: #dc3545; width: auto; }
+        .btn-logout:hover { background: #c82333; }
+        .btn-csv { background: #28a745; width: auto; }
+        .btn-csv:hover { background: #218838; }
+        .btn-back { background: #6c757d; width: auto; text-decoration: none; display: inline-block; padding: 12px 20px; color: white; border-radius: 6px; font-size: 16px; }
+        .btn-back:hover { background: #545b62; }
+        .case-badge { display: inline-block; padding: 3px 9px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+        .badge-ahus-ped   { background: #e8f0fe; color: #1a2a6c; }
+        .badge-ahus-adult { background: #ede8fe; color: #4a1a6c; }
+        .badge-pnh-adult  { background: #fde8e8; color: #8a1515; }
+        .badge-unknown    { background: #f0f0f0; color: #666; }
+        .out-good { color: #28a745; } .out-moderate { color: #fd7e14; } .out-bad { color: #dc3545; }
+        .outcome-cell { font-weight: 600; }
+        .legacy-note { display: block; font-weight: 400; font-size: 11px; color: #999; }
+        .row-count { font-size: 13px; color: #777; font-weight: 400; margin-left: 8px; }
+        .center { text-align: center; }
+        .codes { margin-bottom: 28px; }
+        .code-form { display: grid; grid-template-columns: 1.2fr auto 2fr 1fr auto; gap: 8px; align-items: center; }
+        .code-form input { margin: 0; font-size: 14px; padding: 10px; }
+        .code-form button { width: auto; font-size: 14px; padding: 10px 14px; }
+        #newCode { text-transform: uppercase; letter-spacing: 1px; font-family: Consolas, monospace; }
+        .btn-gen { background: #6c757d; }
+        .btn-gen:hover { background: #545b62; }
+        .btn-add { background: #28a745; }
+        .btn-add:hover { background: #218838; }
+        .btn-small { width: auto; padding: 5px 10px; font-size: 12px; background: #6c757d; }
+        .code-msg { display: block; min-height: 18px; margin-top: 8px; font-size: 13px; }
+        .code-msg.err { color: #dc3545; } .code-msg.ok { color: #28a745; }
+        .code-cell { font-family: Consolas, monospace; font-weight: 600; letter-spacing: 1px; }
+        .st-active { color: #28a745; font-weight: 600; } .st-expired { color: #fd7e14; font-weight: 600; } .st-off { color: #999; font-weight: 600; }
+        @media (max-width: 760px) { .code-form { grid-template-columns: 1fr auto; } }
+    </style>
+</head>
+<body>
+    <div class="login-box" id="loginScreen">
+        <h3 style="text-align:center;">Admin Girişi</h3>
+        <input type="email" id="email" placeholder="E-posta Adresi" autocomplete="username">
+        <input type="password" id="password" placeholder="Şifre" autocomplete="current-password">
+        <button id="loginBtn" type="button">Giriş Yap</button>
+        <span class="error" id="errorMsg"></span>
+    </div>
+    <div class="container" id="dataScreen" style="display:none;">
+        <div class="header-actions">
+            <h2>📊 Vaka Kayıtları <span class="row-count" id="rowCount"></span></h2>
+            <div class="btn-group">
+                <a href="index.html" class="btn-back">← Vakaya Dön</a>
+                <button class="btn-csv" id="csvBtn" type="button" style="width:auto;">📥 CSV İndir</button>
+                <button class="btn-csv" id="olayCsvBtn" type="button" style="width:auto;">📥 Olay CSV</button>
+                <button class="btn-logout" id="logoutBtn" type="button" style="width:auto;">Çıkış Yap</button>
+            </div>
+        </div>
+        <section class="codes">
+            <h3>Erişim kodları</h3>
+            <div class="code-form">
+                <input id="newCode" placeholder="KOD" maxlength="32" autocomplete="off" spellcheck="false" aria-label="Kod">
+                <button type="button" id="genCodeBtn" class="btn-gen">Üret</button>
+                <input id="newLabel" placeholder="Etiket (ör. etkinlik adı ve tarihi)" maxlength="80" aria-label="Etiket">
+                <input id="newEnd" type="date" aria-label="Geçerlilik sonu (gün sonuna kadar)">
+                <button type="button" id="addCodeBtn" class="btn-add">Kod oluştur</button>
+            </div>
+            <span class="code-msg" id="codeMsg" role="status"></span>
+            <table id="codeTable">
+                <thead><tr><th>Kod</th><th>Etiket</th><th>Geçerlilik sonu</th><th>Durum</th><th>Tamamlanan / Başlayan</th><th></th></tr></thead>
+                <tbody id="codeBody"></tbody>
+            </table>
+        </section>
+        <h3>Oturumlar</h3>
+        <table id="dataTable">
+            <thead>
+                <tr>
+                    <th>Tarih</th>
+                    <th>Vaka</th>
+                    <th>Kod</th>
+                    <th>Kullanıcı ID</th>
+                    <th>İzlenen Yol</th>
+                    <th>Sonuç</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+    <script type="module" src="admin.js"></script>
+</body>
+</html>

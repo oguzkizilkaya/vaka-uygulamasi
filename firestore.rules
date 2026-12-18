@@ -1,0 +1,173 @@
+rules_version = '2';
+
+// MEDICOM+ aHÜS Firestore kuralları (schema 4: şifreli içerik, başlangıç/adım/sonuç kayıtları).
+// Firebase Console > Firestore Database > Rules sekmesine yapıştırılır. Bu dosya repodaki tek doğru kaynaktır.
+//
+// Koleksiyonlar
+//   erisim/{KOD}            aktif, etiket, bitis, anahtar, tuz   (anahtar: koda sarılı içerik anahtarı)
+//   ayarlar/icerik          anahtar                              (yalnız yönetici okur; konsoldan yazılır)
+//   baslangiclar/{id}       oturum başlangıcı
+//   adimlar/{id}-{adim}     her karar (yarıda bırakma ve karar süresi için)
+//   vaka_kayitlari/{id}     tamamlanan oturum
+// Kayıtlar yalnız oluşturulabilir; aynı belge ikinci kez yazılamaz (istemci yeniden denemeleri çift kayıt üretmez).
+// Sonuç etiketlerindeki uzun tire (U+2014) app.js ile birebir aynı olmalı; değişirse kayıtlar sessizce reddedilir.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null && request.auth.uid in ['nmxyBs4NX7cB4j5PZQYC5c5W6P43'];
+    }
+
+    function validAccessCode(kod) {
+      return kod is string && kod.matches('^[A-Z0-9-]{6,32}$')
+        && exists(/databases/$(database)/documents/erisim/$(kod))
+        && get(/databases/$(database)/documents/erisim/$(kod)).data.aktif == true
+        && request.time < get(/databases/$(database)/documents/erisim/$(kod)).data.bitis;
+    }
+
+    function validUuid(v) {
+      return v is string && v.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+    }
+
+    function validIso(v) {
+      return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,12}Z$');
+    }
+
+    function validSurum(v) {
+      return v is string && v.matches('^[A-Za-z0-9._-]{1,40}$');
+    }
+
+    function validDeneme(v) {
+      return v is int && v >= 1 && v <= 1000;
+    }
+
+    function validMs(v) {
+      return v is int && v >= 0 && v <= 86400000;
+    }
+
+    function validCaseId(v) {
+      return v in ['ahus-ped', 'ahus-adult'];
+    }
+
+    function validCodeDoc(d) {
+      return d.keys().hasAll(['aktif', 'etiket', 'bitis', 'anahtar', 'tuz'])
+        && d.keys().hasOnly(['aktif', 'etiket', 'bitis', 'anahtar', 'tuz'])
+        && d.aktif is bool
+        && d.etiket is string && d.etiket.size() <= 80
+        && d.bitis is timestamp
+        && d.anahtar is string && d.anahtar.size() >= 40 && d.anahtar.size() <= 200
+        && d.tuz is string && d.tuz.size() >= 16 && d.tuz.size() <= 64;
+    }
+
+    // Karar ağacındaki geçerli yol + sonuç çiftleri (iki vakada da aynı ağaç; yalnız Step1:B > Step2:D sonucu vakaya göre değişir).
+    function validPathOutcome(d) {
+      return (d.path.size() == 2 && d.path[0] == 'Step1:A' && d.path[1] == 'Step2:B'
+               && d.outcome == 'Full Recovery — Eculizumab')
+        || (d.path.size() == 3 && d.path[0] == 'Step1:A' && d.path[1] == 'Step2:A' && d.path[2] == 'Step3:A'
+               && d.outcome == 'Successful Transplant — Eculizumab Prophylaxis')
+        || (d.path.size() == 3 && d.path[0] == 'Step1:A' && d.path[1] == 'Step2:A' && d.path[2] == 'Step3:B'
+               && d.outcome == 'Graft Loss — aHUS Recurrence')
+        || (d.path.size() == 2 && d.path[0] == 'Step1:B' && d.path[1] == 'Step2:C'
+               && d.outcome == 'CKD — Late Eculizumab')
+        || (d.path.size() == 2 && d.path[0] == 'Step1:B' && d.path[1] == 'Step2:D'
+               && ((d.caseId == 'ahus-ped' && d.outcome == 'ESRD — No Complement Inhibition')
+                || (d.caseId == 'ahus-adult' && d.outcome == 'Dialysis Dependence — No Complement Inhibition')));
+    }
+
+    function validAdimMs(d) {
+      return d.adimMs is list && d.adimMs.size() == d.path.size()
+        && validMs(d.adimMs[0]) && validMs(d.adimMs[1])
+        && (d.adimMs.size() == 2 || validMs(d.adimMs[2]));
+    }
+
+    function validSession(docId, d) {
+      return d.keys().hasAll(['id', 'caseId', 'startTime', 'endTime', 'path', 'adimMs', 'outcome', 'kod', 'deneme', 'surum', 'createdAt', 'schema'])
+        && d.keys().hasOnly(['id', 'caseId', 'startTime', 'endTime', 'path', 'adimMs', 'outcome', 'kod', 'deneme', 'surum', 'createdAt', 'schema'])
+        && d.schema == 4
+        && validUuid(d.id) && docId == d.id
+        && validCaseId(d.caseId)
+        && validIso(d.startTime) && validIso(d.endTime)
+        && d.createdAt == request.time
+        && d.outcome is string
+        && d.path is list
+        && validPathOutcome(d)
+        && validAdimMs(d)
+        && validDeneme(d.deneme)
+        && validSurum(d.surum)
+        && validAccessCode(d.kod);
+    }
+
+    function validStart(docId, d) {
+      return d.keys().hasAll(['id', 'caseId', 'startTime', 'kod', 'deneme', 'surum', 'createdAt', 'schema'])
+        && d.keys().hasOnly(['id', 'caseId', 'startTime', 'kod', 'deneme', 'surum', 'createdAt', 'schema'])
+        && d.schema == 4
+        && validUuid(d.id) && docId == d.id
+        && validCaseId(d.caseId)
+        && validIso(d.startTime)
+        && d.createdAt == request.time
+        && validDeneme(d.deneme)
+        && validSurum(d.surum)
+        && validAccessCode(d.kod);
+    }
+
+    function validStep(docId, d) {
+      return d.keys().hasAll(['id', 'caseId', 'adim', 'secim', 'ms', 'kod', 'createdAt', 'schema'])
+        && d.keys().hasOnly(['id', 'caseId', 'adim', 'secim', 'ms', 'kod', 'createdAt', 'schema'])
+        && d.schema == 4
+        && validUuid(d.id)
+        && validCaseId(d.caseId)
+        && ((d.adim == 1 && d.secim in ['Step1:A', 'Step1:B'] && docId == d.id + '-1')
+         || (d.adim == 2 && d.secim in ['Step2:A', 'Step2:B', 'Step2:C', 'Step2:D'] && docId == d.id + '-2')
+         || (d.adim == 3 && d.secim in ['Step3:A', 'Step3:B'] && docId == d.id + '-3'))
+        && validMs(d.ms)
+        && d.createdAt == request.time
+        && validAccessCode(d.kod);
+    }
+
+    match /erisim/{kod} {
+      // Olmayan belgede resource null olur ve ifade reddedilir; istemci bunu "Kod geçersiz" olarak gösterir.
+      allow get: if kod.matches('^[A-Z0-9-]{6,32}$')
+        && (isAdmin() || (resource.data.aktif == true && request.time < resource.data.bitis));
+      allow list: if isAdmin();
+      // Eski 6-7 karakterli kodlar okunmaya devam eder; yeni kod en az 8 karakter olmalı ve sarılı anahtar taşımalı.
+      allow create: if isAdmin() && kod.matches('^[A-Z0-9-]{8,32}$')
+        && validCodeDoc(request.resource.data)
+        && request.resource.data.bitis > request.time;
+      // Yönetici yalnız aktif/etiket/bitiş alanlarını değiştirebilir; anahtar ve tuz sabit kalır.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['aktif', 'etiket', 'bitis'])
+        && request.resource.data.aktif is bool
+        && request.resource.data.etiket is string && request.resource.data.etiket.size() <= 80
+        && request.resource.data.bitis is timestamp;
+      allow delete: if false;
+    }
+
+    match /ayarlar/{belge} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    match /baslangiclar/{docId} {
+      allow create: if validStart(docId, request.resource.data);
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /adimlar/{docId} {
+      allow create: if validStep(docId, request.resource.data);
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /vaka_kayitlari/{docId} {
+      allow create: if validSession(docId, request.resource.data);
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
